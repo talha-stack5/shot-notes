@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Shot Notes</title>
+	<style>
+		:root { font-family: system-ui, sans-serif; color: #172235; background: #eef2f7; }
+		body { margin: 0; } main { max-width: 760px; margin: 40px auto; padding: 0 20px 50px; }
+		h1 { margin-bottom: 4px; } .intro { color: #516178; margin-top: 0; }
+		section, li { background: white; border: 1px solid #d8e0eb; border-radius: 14px; padding: 18px; margin: 12px 0; }
+		label { display: block; font-weight: 600; margin: 12px 0; }
+		input, textarea { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #aab8c9; border-radius: 8px; font: inherit; }
+		textarea { min-height: 70px; resize: vertical; } button { font: inherit; cursor: pointer; padding: 9px 14px; border: 1px solid #9cabc0; border-radius: 8px; background: white; margin: 4px 6px 4px 0; }
+		button.primary { background: #254dcc; border-color: #254dcc; color: white; } button:disabled { opacity: .4; cursor: default; }
+		ol { padding: 0; list-style: none; } li h3 { margin: 0 0 6px; } li p { white-space: pre-wrap; color: #45546a; } #status { min-height: 1.5em; color: #506078; }
+	</style>
+</head>
+<body>
+<main>
+	<h1>Shot Notes</h1>
+	<p class="intro">Plan a video shot by shot. Your list stays in this browser.</p>
+	<section aria-label="Project">
+		<label>Project title <input id="project" maxlength="120" placeholder="Untitled video"></label>
+		<form id="shot-form">
+			<label>Shot name <input name="shot" maxlength="120" required placeholder="Opening wide shot"></label>
+			<label>Duration in seconds <input name="duration" type="number" min="0" step="0.1" placeholder="Optional"></label>
+			<label>Notes <textarea name="notes" maxlength="2000" placeholder="Action, camera, sound..."></textarea></label>
+			<button class="primary" type="submit">Add shot</button>
+		</form>
+	</section>
+	<h2>Shot list</h2>
+	<ol id="shots"></ol>
+	<button id="export" type="button">Export CSV</button>
+	<p id="status" role="status"></p>
+</main>
+<script>
+	const KEY = 'shot-notes-v1';
+	const project = document.getElementById('project');
+	const form = document.getElementById('shot-form');
+	const list = document.getElementById('shots');
+	const status = document.getElementById('status');
+	let shots = [];
+	try {
+		const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+		if (typeof saved.project === 'string') project.value = saved.project;
+		if (Array.isArray(saved.shots)) shots = saved.shots.filter(x => x && typeof x.name === 'string');
+	} catch (error) {
+		status.textContent = 'Could not load saved data in this browser.';
+	}
+	function save() {
+		try {
+			localStorage.setItem(KEY, JSON.stringify({ project: project.value, shots }));
+			status.textContent = 'Saved in this browser.';
+		} catch (error) {
+			status.textContent = 'Could not save locally. Export a CSV before closing.';
+		}
+	}
+	function button(label, disabled, action) {
+		const b = document.createElement('button');
+		b.type = 'button'; b.textContent = label; b.disabled = disabled;
+		b.addEventListener('click', action);
+		return b;
+	}
+	function moveShot(from, to) {
+		[shots[from], shots[to]] = [shots[to], shots[from]];
+		save(); show();
+	}
+	function show() {
+		list.replaceChildren();
+		if (!shots.length) {
+			const empty = document.createElement('li');
+			empty.textContent = 'No shots yet. Add one above.';
+			list.append(empty); return;
+		}
+		shots.forEach((shot, i) => {
+			const card = document.createElement('li');
+			const title = document.createElement('h3');
+			const detail = document.createElement('p');
+			title.textContent = `${i + 1}. ${shot.name}`;
+			detail.textContent = (shot.duration ? `${shot.duration} seconds` : 'Duration not set') + (shot.notes ? `\n${shot.notes}` : '');
+			card.append(title, detail);
+			card.append(button('Move up', i === 0, () => moveShot(i, i - 1)));
+			card.append(button('Move down', i === shots.length - 1, () => moveShot(i, i + 1)));
+			card.append(button('Remove', false, () => {
+				if (confirm('Remove this shot?')) { shots.splice(i, 1); save(); show(); }
+			}));
+			list.append(card);
+		});
+	}
+	project.addEventListener('input', save);
+	form.addEventListener('submit', (event) => {
+		event.preventDefault();
+		const name = form.elements.shot.value.trim();
+		if (!name) { form.elements.shot.focus(); return; }
+		shots.push({ name, duration: form.elements.duration.value, notes: form.elements.notes.value.trim() });
+		form.reset(); save(); show(); form.elements.shot.focus();
+	});
+	function csvCell(value) {
+		let cell = String(value ?? '');
+		if (/^\s*[=+@-]/.test(cell)) cell = "'" + cell;
+		return '"' + cell.replaceAll('"', '""') + '"';
+	}
+	document.getElementById('export').addEventListener('click', () => {
+		const rows = [['Project', 'Shot', 'Duration (seconds)', 'Notes'], ...shots.map(s => [project.value, s.name, s.duration, s.notes])];
+		const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+		const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+		const link = document.createElement('a'); link.href = url; link.download = 'shot-notes.csv'; link.click();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	});
+	show();
+</script>
+</body>
+</html>
